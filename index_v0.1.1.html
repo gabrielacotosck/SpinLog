@@ -60,7 +60,7 @@ li.it em{font-style:normal;font-weight:800;color:var(--am)}
 .nav2 button:disabled{opacity:.3}
 .car{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -16px;padding:0 16px 8px;scrollbar-width:none}
 .car::-webkit-scrollbar{display:none}
-.wc{scroll-snap-align:center;flex:none;width:min(82vw,360px);min-height:480px;border-radius:22px;padding:26px 22px;display:flex;flex-direction:column;justify-content:center;color:#fff}
+.wc{position:relative;scroll-snap-align:center;flex:none;width:min(82vw,360px);min-height:480px;border-radius:22px;padding:26px 22px 68px;display:flex;flex-direction:column;justify-content:center;color:#fff}
 .wc:nth-child(1){background:linear-gradient(160deg,#ff5c8a,#6d2bd9)}
 .wc:nth-child(2){background:linear-gradient(160deg,#ffc857,#ff5c8a)}
 .wc:nth-child(3){background:linear-gradient(160deg,#1fb5a8,#3a2bd9)}
@@ -71,6 +71,8 @@ li.it em{font-style:normal;font-weight:800;color:var(--am)}
 .num{font-size:110px;font-weight:900;line-height:.9;letter-spacing:-.05em}
 .wc li.it em{color:#fff}.wc .n{color:#fffb}
 .wc .cv{box-shadow:0 6px 20px #0004}
+.share-card{position:absolute;right:18px;bottom:16px;background:#1b1024d9;color:#fff;border:1px solid #ffffff70;border-radius:99px;padding:10px 16px;font-weight:800;font-size:14px;backdrop-filter:blur(8px)}
+.share-card:disabled{opacity:.65;cursor:wait}
 .empty{padding:40px 8px;text-align:center}
 #toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 18px;border-radius:99px;font-weight:600;z-index:9}
 @media(prefers-reduced-motion:no-preference){.wc{transition:transform .2s}}
@@ -305,7 +307,35 @@ function renderWrapped(){
   <div class="wc"><h3>Top artists</h3>${rows(ar,([n,c])=>`<div><b>${esc(n)}</b></div><em>${c}×</em>`)}</div>`;
   if(songs.length)h+=`<div class="wc"><h3>Songs you loved</h3>${rows(songs,([k,c])=>{const [id,...t]=k.split('|');return `${cvr(id)}<div><b>${esc(t.join('|'))}</b><small>${esc(A(id).artist)}</small></div><em>${c}×</em>`})}</div>`;
   $('#wbody').innerHTML=h+'</div><p style="text-align:center;margin-top:8px">Swipe for more</p>';
+  $$('#wbody .wc').forEach((card,i)=>{
+    const button=document.createElement('button');
+    button.className='share-card';button.type='button';button.dataset.shareCard='';
+    button.textContent='Share image';button.setAttribute('aria-label',`Share Wrapped card ${i+1} as an image`);
+    card.append(button);
+  });
 }
+async function shareWrappedCard(button){
+  const card=button.closest('.wc');if(!card)return;
+  const original=button.textContent;button.disabled=true;button.textContent='Preparing…';
+  try{
+    if(!window.html2canvas)await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    if(document.fonts?.ready)await document.fonts.ready;
+    const canvas=await html2canvas(card,{scale:2,useCORS:true,backgroundColor:null,logging:false,imageTimeout:8000});
+    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not create image')), 'image/png'));
+    const file=new File([blob],'spinlog-wrapped.png',{type:'image/png'});
+    if(navigator.share&&navigator.canShare?.({files:[file]})){
+      await navigator.share({files:[file],title:'My Spinlog Wrapped'});
+      toast('Shared your Wrapped card');
+    }else{
+      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='spinlog-wrapped.png';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      toast('Image downloaded — attach it in your app to share');
+    }
+  }catch(err){
+    if(err.name!=='AbortError')toast('Could not create or share the image. Try again.');
+  }finally{button.disabled=false;button.textContent=original}
+}
+$('#wbody').onclick=e=>{const b=e.target.closest('[data-share-card]');if(b)shareWrappedCard(b)};
 $('#seg').onclick=e=>{if(e.target.dataset.p){P=e.target.dataset.p;O=0;renderWrapped()}};
 $('#prev').onclick=()=>{O++;renderWrapped()};
 $('#next').onclick=()=>{if(O>0){O--;renderWrapped()}};
