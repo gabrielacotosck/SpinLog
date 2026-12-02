@@ -86,276 +86,92 @@ li.it em{font-style:normal;font-weight:800;color:var(--am)}
   <div class="row" style="margin-top:18px"><button class="ghost" id="exp">Back up data</button><button class="ghost" id="imp">Restore backup</button></div>
   <input type="file" id="impf" accept="application/json" hidden>
 </section>
-
 <section id="t-add" hidden>
   <h1>What's spinning?</h1><p>Scan the barcode or snap the cover. Search works too.</p>
-  <div class="row" style="margin-top:16px">
-    <button class="big" id="bscan"><span>▥</span>Scan barcode</button>
-    <label class="big" style="cursor:pointer"><span>◉</span>Photo of cover<input type="file" id="pic" accept="image/*" capture="environment" hidden></label>
-  </div>
-  <div id="reader"></div>
-  <button class="ghost" id="bstop" hidden>Stop camera</button>
-  <input type="search" id="q" placeholder="Search artist or album" enterkeyhint="search" aria-label="Search artist or album">
-  <p id="st" role="status"></p>
-  <ul id="res"></ul>
+  <div class="row" style="margin-top:16px"><button class="big" id="bscan"><span>▥</span>Scan barcode</button><label class="big" style="cursor:pointer"><span>◉</span>Photo of cover<input type="file" id="pic" accept="image/*" capture="environment" hidden></label></div>
+  <div id="reader"></div><button class="ghost" id="bstop" hidden>Stop camera</button>
+  <input type="search" id="q" placeholder="Search artist or album" enterkeyhint="search" aria-label="Search artist or album"><p id="st" role="status"></p><ul id="res"></ul>
 </section>
-
 <section id="t-wrapped" hidden>
-  <h1>Wrapped</h1>
-  <div class="seg" id="seg"></div>
-  <div class="nav2"><button id="prev" aria-label="Previous period">‹</button><h2 id="plabel"></h2><button id="next" aria-label="Next period">›</button></div>
-  <div id="wbody"></div>
+  <h1>Wrapped</h1><div class="seg" id="seg"></div>
+  <div class="nav2"><button id="prev" aria-label="Previous period">‹</button><h2 id="plabel"></h2><button id="next" aria-label="Next period">›</button></div><div id="wbody"></div>
 </section>
 </main>
-
 <div id="sheet" hidden><div id="sc"></div></div>
 <nav><button data-t="shelf">Spins</button><button data-t="add">Add</button><button data-t="wrapped">Wrapped</button></nav>
-
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KEY='spinlog.v1';
-let db={plays:[],albums:{}};
-try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
+const KEY='spinlog.v1';let db={plays:[],albums:{}};try{db=JSON.parse(localStorage.getItem(KEY))||db}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('Could not save. Storage is full or blocked.')}};
 function toast(m){const t=document.createElement('div');t.id='toast';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),2400)}
 const cvr=id=>`<div class="cv"><img loading="lazy" alt="" src="https://coverartarchive.org/release-group/${id}/front-250" onerror="this.remove()"></div>`;
 const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.append(s)});
-
-/* MusicBrainz: free, no key, about 1 request per second */
 let last=0;
-async function mb(path){
-  const wait=Math.max(0,last+1100-Date.now());last=Date.now()+wait;
-  await new Promise(r=>setTimeout(r,wait));
-  const r=await fetch('https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json');
-  if(!r.ok)throw new Error('MusicBrainz error '+r.status);
-  return r.json();
-}
+async function mb(path){const wait=Math.max(0,last+1100-Date.now());last=Date.now()+wait;await new Promise(r=>setTimeout(r,wait));const r=await fetch('https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json');if(!r.ok)throw new Error('MusicBrainz error '+r.status);return r.json()}
 const artistOf=ac=>(ac||[]).map(a=>a.name+(a.joinphrase||'')).join('');
-
-/* Tabs */
-function show(t){
-  $$('main>section').forEach(s=>s.hidden=s.id!=='t-'+t);
-  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
-  if(t!=='add')stopScan();
-  if(t==='shelf')renderShelf();
-  if(t==='wrapped')renderWrapped();
-  scrollTo(0,0);
-}
+function show(t){$$('main>section').forEach(s=>s.hidden=s.id!=='t-'+t);$$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));if(t!=='add')stopScan();if(t==='shelf')renderShelf();if(t==='wrapped')renderWrapped();scrollTo(0,0)}
 $$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
-
-/* Shelf */
-function renderShelf(){
-  const n=new Set(db.plays.map(p=>p.id)).size;
-  $('#shsub').textContent=db.plays.length?`${db.plays.length} plays across ${n} record${n==1?'':'s'}`:'';
-  if(!db.plays.length){$('#hist').innerHTML='<li class="empty"><h2>Nothing logged yet</h2><p>Put a record on, then tap Add.</p></li>';return}
-  $('#hist').innerHTML=[...db.plays].sort((a,b)=>b.t-a.t).slice(0,100).map(p=>{
-    const a=db.albums[p.id]||{title:'Unknown',artist:''};
-    const when=new Date(p.t).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-    return `<li class="it">${cvr(p.id)}<div><b>${esc(a.title)}</b><small>${esc(a.artist)}</small><small>${when}${p.side?', side '+p.side:''}${p.tracks?.length?', '+p.tracks.length+' fav':''}</small></div><button class="x" data-del="${p.t}" aria-label="Delete play">×</button></li>`}).join('');
-}
+function renderShelf(){const n=new Set(db.plays.map(p=>p.id)).size;$('#shsub').textContent=db.plays.length?`${db.plays.length} plays across ${n} record${n==1?'':'s'}`:'';if(!db.plays.length){$('#hist').innerHTML='<li class="empty"><h2>Nothing logged yet</h2><p>Put a record on, then tap Add.</p></li>';return}$('#hist').innerHTML=[...db.plays].sort((a,b)=>b.t-a.t).slice(0,100).map(p=>{const a=db.albums[p.id]||{title:'Unknown',artist:''};const when=new Date(p.t).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});return `<li class="it">${cvr(p.id)}<div><b>${esc(a.title)}</b><small>${esc(a.artist)}</small><small>${when}${p.side?', side '+p.side:''}${p.tracks?.length?', '+p.tracks.length+' fav':''}</small></div><button class="x" data-del="${p.t}" aria-label="Delete play">×</button></li>`}).join('')}
 $('#hist').onclick=e=>{const d=e.target.dataset.del;if(d&&confirm('Delete this play?')){db.plays=db.plays.filter(p=>String(p.t)!==d);save();renderShelf()}};
-$('#exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='spinlog-backup.json';a.click()};
-$('#imp').onclick=()=>$('#impf').click();
-$('#impf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.plays)||!d.albums)throw 0;
-  const seen=new Set(db.plays.map(p=>p.t+p.id));d.plays.forEach(p=>{if(!seen.has(p.t+p.id))db.plays.push(p)});Object.assign(db.albums,d.albums);save();renderShelf();toast('Backup restored')}catch{toast('That file is not a Spinlog backup')}};
-
-/* Add: barcode, photo, search */
+$('#exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download='spinlog-backup.json';a.click()};$('#imp').onclick=()=>$('#impf').click();
+$('#impf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.plays)||!d.albums)throw 0;const seen=new Set(db.plays.map(p=>p.t+p.id));d.plays.forEach(p=>{if(!seen.has(p.t+p.id))db.plays.push(p)});Object.assign(db.albums,d.albums);save();renderShelf();toast('Backup restored')}catch{toast('That file is not a Spinlog backup')}};
 let scanner=null;
-async function startScan(){
-  $('#st').textContent='Starting camera…';
-  try{
-    await loadScript('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');
-    scanner=new Html5Qrcode('reader');
-    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:130}},code=>{stopScan();byBarcode(code)});
-    $('#bstop').hidden=false;$('#st').textContent='Point the camera at the barcode.';
-  }catch(e){scanner=null;$('#st').textContent='Camera unavailable. Allow camera access, or search by name below.'}
-}
+async function startScan(){$('#st').textContent='Starting camera…';try{await loadScript('https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js');scanner=new Html5Qrcode('reader');await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:130}},code=>{stopScan();byBarcode(code)});$('#bstop').hidden=false;$('#st').textContent='Point the camera at the barcode.'}catch(e){scanner=null;$('#st').textContent='Camera unavailable. Allow camera access, or search by name below.'}}
 async function stopScan(){if(scanner){try{await scanner.stop();scanner.clear()}catch(e){}scanner=null}$('#bstop').hidden=true}
 $('#bscan').onclick=startScan;$('#bstop').onclick=()=>{stopScan();$('#st').textContent=''};
-
-function list(items){
-  $('#res').innerHTML=items.map((a,i)=>`<li class="it" data-i="${i}" style="cursor:pointer">${cvr(a.id)}<div><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.year?', '+esc(a.year):''}</small></div></li>`).join('');
-  $('#res').onclick=e=>{const li=e.target.closest('li');if(li)openSheet(items[li.dataset.i])};
-}
-async function byBarcode(code){
-  $('#st').textContent='Looking up '+code+'…';$('#res').innerHTML='';
-  try{
-    const d=await mb('release/?query=barcode:'+encodeURIComponent(code)+'&limit=10');
-    const m=new Map();
-    (d.releases||[]).forEach(r=>{const g=r['release-group'];if(g&&!m.has(g.id))m.set(g.id,{id:g.id,title:g.title||r.title,artist:artistOf(r['artist-credit']),year:(r.date||'').slice(0,4)})});
-    if(!m.size){$('#st').textContent='No match for '+code+'. Try searching by name.';return}
-    $('#st').textContent='Tap your record:';list([...m.values()]);
-  }catch(e){$('#st').textContent='Lookup failed. Check your connection and try again.'}
-}
-async function bySearch(q){
-  q=q.replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();
-  if(q.length<2)return;
-  $('#st').textContent='Searching…';
-  try{
-    const d=await mb('release-group/?query='+encodeURIComponent(`(releasegroup:(${q}) OR artist:(${q})) AND primarytype:album`)+'&limit=10');
-    const items=(d['release-groups']||[]).map(g=>({id:g.id,title:g.title,artist:artistOf(g['artist-credit']),year:(g['first-release-date']||'').slice(0,4)}));
-    $('#st').textContent=items.length?'Tap your record:':'No results. Try fewer words.';list(items);
-  }catch(e){$('#st').textContent='Search failed. Check your connection and try again.'}
-}
+function list(items){$('#res').innerHTML=items.map((a,i)=>`<li class="it" data-i="${i}" style="cursor:pointer">${cvr(a.id)}<div><b>${esc(a.title)}</b><small>${esc(a.artist)}${a.year?', '+esc(a.year):''}</small></div></li>`).join('');$('#res').onclick=e=>{const li=e.target.closest('li');if(li)openSheet(items[li.dataset.i])}}
+async function byBarcode(code){$('#st').textContent='Looking up '+code+'…';$('#res').innerHTML='';try{const d=await mb('release/?query=barcode:'+encodeURIComponent(code)+'&limit=10');const m=new Map();(d.releases||[]).forEach(r=>{const g=r['release-group'];if(g&&!m.has(g.id))m.set(g.id,{id:g.id,title:g.title||r.title,artist:artistOf(r['artist-credit']),year:(r.date||'').slice(0,4)})});if(!m.size){$('#st').textContent='No match for '+code+'. Try searching by name.';return}$('#st').textContent='Tap your record:';list([...m.values()])}catch(e){$('#st').textContent='Lookup failed. Check your connection and try again.'}}
+async function bySearch(q){q=q.replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim();if(q.length<2)return;$('#st').textContent='Searching…';try{const d=await mb('release-group/?query='+encodeURIComponent(`(releasegroup:(${q}) OR artist:(${q})) AND primarytype:album`)+'&limit=10');const items=(d['release-groups']||[]).map(g=>({id:g.id,title:g.title,artist:artistOf(g['artist-credit']),year:(g['first-release-date']||'').slice(0,4)}));$('#st').textContent=items.length?'Tap your record:':'No results. Try fewer words.';list(items)}catch(e){$('#st').textContent='Search failed. Check your connection and try again.'}}
 let tm;$('#q').oninput=e=>{clearTimeout(tm);tm=setTimeout(()=>bySearch(e.target.value),700)};
-
-/* Cover photo: Google Cloud Vision "web detection" matches the photo against images on the web.
-   Paste a key between the quotes to switch it on. Without a key, the app falls back to reading the cover text. */
 const VISION_KEY='AIzaSyA_z2niFJ-6-375GEnKMWJWcuk5nD9MENg';
 const shrink=(f,max=1024)=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};im.onerror=()=>no(new Error('Bad image'));im.src=URL.createObjectURL(f)});
 const tidy=s=>s.replace(/\b(album|cover|art|artwork|vinyl|lp|record|records|discogs|wikipedia|amazon)\b/gi,' ').replace(/\s+/g,' ').trim();
-async function visionGuess(f){
-  const r=await fetch('https://vision.googleapis.com/v1/images:annotate?key='+VISION_KEY,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({requests:[{image:{content:await shrink(f)},features:[{type:'WEB_DETECTION',maxResults:6}]}]})});
-  if(!r.ok)throw new Error('Vision error '+r.status);
-  const w=(await r.json()).responses?.[0]?.webDetection||{};
-  return tidy(w.bestGuessLabels?.[0]?.label||'')||tidy((w.webEntities||[]).find(x=>x.description&&x.score>.5)?.description||'');
-}
-async function readText(f){
-  if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const {data}=await Tesseract.recognize(f,'eng');
-  return data.text.replace(/[^\p{L}\p{N} \n]/gu,' ').split(/\s+/).filter(w=>w.length>1).slice(0,6).join(' ');
-}
-$('#pic').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;
-  $('#res').innerHTML='';let q='',how='';
-  if(VISION_KEY){
-    $('#st').textContent='Matching your cover…';
-    try{q=await visionGuess(f);how='Best match'}catch(err){}
-  }
-  if(!q){
-    $('#st').textContent='Reading the cover text… (first time can take a moment)';
-    try{q=await readText(f);how='Read'}catch(err){}
-  }
-  if(!q){$('#st').textContent='Could not recognise this cover. Try the barcode or search by name.';return}
-  $('#q').value=q;$('#st').textContent=how+': "'+q+'". Edit it if it looks off.';bySearch(q);
-};
-
-/* Log sheet */
+async function visionGuess(f){const r=await fetch('https://vision.googleapis.com/v1/images:annotate?key='+VISION_KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:[{image:{content:await shrink(f)},features:[{type:'WEB_DETECTION',maxResults:6}]}]})});if(!r.ok)throw new Error('Vision error '+r.status);const w=(await r.json()).responses?.[0]?.webDetection||{};return tidy(w.bestGuessLabels?.[0]?.label||'')||tidy((w.webEntities||[]).find(x=>x.description&&x.score>.5)?.description||'')}
+async function readText(f){if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');const {data}=await Tesseract.recognize(f,'eng');return data.text.replace(/[^\p{L}\p{N} \n]/gu,' ').split(/\s+/).filter(w=>w.length>1).slice(0,6).join(' ')}
+$('#pic').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('#res').innerHTML='';let q='',how='';if(VISION_KEY){$('#st').textContent='Matching your cover…';try{q=await visionGuess(f);how='Best match'}catch(err){}}if(!q){$('#st').textContent='Reading the cover text… (first time can take a moment)';try{q=await readText(f);how='Read'}catch(err){}}if(!q){$('#st').textContent='Could not recognise this cover. Try the barcode or search by name.';return}$('#q').value=q;$('#st').textContent=how+': "'+q+'". Edit it if it looks off.';bySearch(q)};
 let S=null;
-function openSheet(a){
-  S={a,side:'',tracks:new Set(),loaded:false};
-  $('#sheet').hidden=false;
-  $('#sc').innerHTML=`<div class="sh">${cvr(a.id)}<div><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year?', '+esc(a.year):''}</p></div></div>
-  <p class="lb">Which side are you playing?</p>
-  <div class="chips">${['A','B','C','D'].map(x=>`<button class="chip" data-side="${x}">${x}</button>`).join('')}</div>
-  <button class="ghost" id="lt">Mark favourite songs (optional)</button><div id="tl"></div>
-  <button class="primary" id="go">Log this play</button><button class="ghost" id="cl">Cancel</button>`;
-}
+function openSheet(a){S={a,side:'',tracks:new Set(),loaded:false};$('#sheet').hidden=false;$('#sc').innerHTML=`<div class="sh">${cvr(a.id)}<div><h2>${esc(a.title)}</h2><p>${esc(a.artist)}${a.year?', '+esc(a.year):''}</p></div></div><p class="lb">Which side are you playing?</p><div class="chips">${['A','B','C','D'].map(x=>`<button class="chip" data-side="${x}">${x}</button>`).join('')}</div><button class="ghost" id="lt">Mark favourite songs (optional)</button><div id="tl"></div><button class="primary" id="go">Log this play</button><button class="ghost" id="cl">Cancel</button>`}
 const closeSheet=()=>{$('#sheet').hidden=true;S=null};
-$('#sheet').onclick=async e=>{
-  if(e.target.id==='sheet'||e.target.id==='cl')return closeSheet();
-  const t=e.target;
-  if(t.dataset.side){S.side=S.side===t.dataset.side?'':t.dataset.side;$$('.chip').forEach(c=>c.classList.toggle('on',c.dataset.side===S.side))}
-  if(t.id==='lt'&&!S.loaded){
-    S.loaded=true;t.textContent='Loading tracklist…';
-    try{
-      const g=await mb('release-group/'+S.a.id+'?inc=releases');
-      const rid=(g.releases||[])[0]?.id;
-      const r=await mb('release/'+rid+'?inc=recordings');
-      const tr=(r.media||[]).flatMap(m=>(m.tracks||[]).map(x=>x.title));
-      $('#tl').innerHTML=tr.map(n=>`<button class="tr" data-tr="${esc(n)}"><span>${esc(n)}</span><span>♥</span></button>`).join('');
-      t.hidden=true;
-    }catch(err){t.textContent='Tracklist not available';}
-  }
-  const tb=t.closest('.tr');
-  if(tb){const n=tb.dataset.tr;S.tracks.has(n)?S.tracks.delete(n):S.tracks.add(n);tb.classList.toggle('on',S.tracks.has(n))}
-  if(t.id==='go'){
-    const a=S.a;db.albums[a.id]={id:a.id,title:a.title,artist:a.artist,year:a.year};
-    db.plays.push({id:a.id,t:Date.now(),side:S.side,tracks:[...S.tracks]});save();
-    closeSheet();toast('Logged: '+a.title);$('#res').innerHTML='';$('#st').textContent='';$('#q').value='';show('shelf');
-  }
-};
-
-/* Wrapped */
-let P='week',O=0;
-const PER=[['day','Day'],['week','Week'],['month','Month'],['year','Year'],['all','All time']];
-function range(p,o){
-  const d=new Date();d.setHours(0,0,0,0);let s,e;
-  if(p==='day'){s=new Date(d);s.setDate(d.getDate()-o);e=new Date(s);e.setDate(s.getDate()+1)}
-  else if(p==='week'){s=new Date(d);s.setDate(d.getDate()-((d.getDay()+6)%7)-7*o);e=new Date(s);e.setDate(s.getDate()+7)}
-  else if(p==='month'){s=new Date(d.getFullYear(),d.getMonth()-o,1);e=new Date(s.getFullYear(),s.getMonth()+1,1)}
-  else if(p==='year'){s=new Date(d.getFullYear()-o,0,1);e=new Date(s.getFullYear()+1,0,1)}
-  else{s=new Date(0);e=new Date(8.64e15)}
-  return[s,e];
-}
+$('#sheet').onclick=async e=>{if(e.target.id==='sheet'||e.target.id==='cl')return closeSheet();const t=e.target;if(t.dataset.side){S.side=S.side===t.dataset.side?'':t.dataset.side;$$('.chip').forEach(c=>c.classList.toggle('on',c.dataset.side===S.side))}if(t.id==='lt'&&!S.loaded){S.loaded=true;t.textContent='Loading tracklist…';try{const g=await mb('release-group/'+S.a.id+'?inc=releases');const rid=(g.releases||[])[0]?.id;const r=await mb('release/'+rid+'?inc=recordings');const tr=(r.media||[]).flatMap(m=>(m.tracks||[]).map(x=>x.title));$('#tl').innerHTML=tr.map(n=>`<button class="tr" data-tr="${esc(n)}"><span>${esc(n)}</span><span>♥</span></button>`).join('');t.hidden=true}catch(err){t.textContent='Tracklist not available'}}const tb=t.closest('.tr');if(tb){const n=tb.dataset.tr;S.tracks.has(n)?S.tracks.delete(n):S.tracks.add(n);tb.classList.toggle('on',S.tracks.has(n))}if(t.id==='go'){const a=S.a;db.albums[a.id]={id:a.id,title:a.title,artist:a.artist,year:a.year};db.plays.push({id:a.id,t:Date.now(),side:S.side,tracks:[...S.tracks]});save();closeSheet();toast('Logged: '+a.title);$('#res').innerHTML='';$('#st').textContent='';$('#q').value='';show('shelf')}};
+let P='week',O=0;const PER=[['day','Day'],['week','Week'],['month','Month'],['year','Year'],['all','All time']];
+function range(p,o){const d=new Date();d.setHours(0,0,0,0);let s,e;if(p==='day'){s=new Date(d);s.setDate(d.getDate()-o);e=new Date(s);e.setDate(s.getDate()+1)}else if(p==='week'){s=new Date(d);s.setDate(d.getDate()-((d.getDay()+6)%7)-7*o);e=new Date(s);e.setDate(s.getDate()+7)}else if(p==='month'){s=new Date(d.getFullYear(),d.getMonth()-o,1);e=new Date(s.getFullYear(),s.getMonth()+1,1)}else if(p==='year'){s=new Date(d.getFullYear()-o,0,1);e=new Date(s.getFullYear()+1,0,1)}else{s=new Date(0);e=new Date(8.64e15)}return[s,e]}
 const tally=(arr,f)=>{const m=new Map();arr.forEach(x=>{const k=f(x);m.set(k,(m.get(k)||0)+1)});return[...m].sort((a,b)=>b[1]-a[1])};
-function label(p,s){
-  if(p==='all')return 'All time';
-  if(p==='day')return s.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});
-  if(p==='week')return 'Week of '+s.toLocaleDateString(undefined,{day:'numeric',month:'short'});
-  if(p==='month')return s.toLocaleDateString(undefined,{month:'long',year:'numeric'});
-  return String(s.getFullYear());
-}
-function rows(items,fmt){return '<ul>'+items.slice(0,5).map((x,i)=>`<li class="it"><span class="n">${i+1}</span>${fmt(x)}</li>`).join('')+'</ul>'}
-function renderWrapped(){
-  $('#seg').innerHTML=PER.map(([k,n])=>`<button data-p="${k}" class="${k===P?'on':''}">${n}</button>`).join('');
-  const [s,e]=range(P,O);
-  $('#plabel').textContent=label(P,s);
-  $('#prev').hidden=$('#next').hidden=P==='all';$('#next').disabled=O===0;
-  const ps=db.plays.filter(x=>x.t>=s.getTime()&&x.t<e.getTime());
-  if(!ps.length){$('#wbody').innerHTML='<div class="empty"><h2>No plays in this period</h2><p>Log a record and it will show up here.</p></div>';return}
-  const al=tally(ps,p=>p.id),ar=tally(ps,p=>db.albums[p.id]?.artist||'Unknown');
-  const songs=tally(ps.flatMap(p=>(p.tracks||[]).map(t=>({id:p.id,t}))),x=>x.id+'|'+x.t);
-  const A=id=>db.albums[id]||{title:'Unknown',artist:''};
-  const top=A(al[0][0]);
-  let h=`<div class="car">
-  <div class="wc"><h3>${esc(label(P,s))}</h3><div class="num">${ps.length}</div><p style="font-size:20px;font-weight:800;margin-top:10px">play${ps.length==1?'':'s'} across ${al.length} record${al.length==1?'':'s'}</p></div>
-  <div class="wc"><h3>Most played record</h3><div class="cv lg"><img alt="" src="https://coverartarchive.org/release-group/${al[0][0]}/front-500" onerror="this.remove()"></div><h2 style="margin-top:16px;font-size:24px">${esc(top.title)}</h2><p>${esc(top.artist)}</p><p style="margin-top:6px;font-weight:800;color:#fff">${al[0][1]} play${al[0][1]==1?'':'s'}</p></div>
-  <div class="wc"><h3>Top records</h3>${rows(al,([id,c])=>`${cvr(id)}<div><b>${esc(A(id).title)}</b><small>${esc(A(id).artist)}</small></div><em>${c}×</em>`)}</div>
-  <div class="wc"><h3>Top artists</h3>${rows(ar,([n,c])=>`<div><b>${esc(n)}</b></div><em>${c}×</em>`)}</div>`;
-  if(songs.length)h+=`<div class="wc"><h3>Songs you loved</h3>${rows(songs,([k,c])=>{const [id,...t]=k.split('|');return `${cvr(id)}<div><b>${esc(t.join('|'))}</b><small>${esc(A(id).artist)}</small></div><em>${c}×</em>`})}</div>`;
-  $('#wbody').innerHTML=h+'</div><p style="text-align:center;margin-top:8px">Swipe for more</p>';
-  $$('#wbody .wc').forEach((card,i)=>{
-    const button=document.createElement('button');
-    button.className='share-card';button.type='button';button.dataset.shareCard='';
-    button.textContent='Share image';button.setAttribute('aria-label',`Share Wrapped card ${i+1} as an image`);
-    card.append(button);
-  });
-}
-const withTimeout=(promise,ms,message)=>Promise.race([
-  promise,
-  new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))
-]);
-
+function label(p,s){if(p==='all')return'All time';if(p==='day')return s.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'});if(p==='week')return'Week of '+s.toLocaleDateString(undefined,{day:'numeric',month:'short'});if(p==='month')return s.toLocaleDateString(undefined,{month:'long',year:'numeric'});return String(s.getFullYear())}
+function rows(items,fmt){return'<ul>'+items.slice(0,5).map((x,i)=>`<li class="it"><span class="n">${i+1}</span>${fmt(x)}</li>`).join('')+'</ul>'}
+function renderWrapped(){$('#seg').innerHTML=PER.map(([k,n])=>`<button data-p="${k}" class="${k===P?'on':''}">${n}</button>`).join('');const [s,e]=range(P,O);$('#plabel').textContent=label(P,s);$('#prev').hidden=$('#next').hidden=P==='all';$('#next').disabled=O===0;const ps=db.plays.filter(x=>x.t>=s.getTime()&&x.t<e.getTime());if(!ps.length){$('#wbody').innerHTML='<div class="empty"><h2>No plays in this period</h2><p>Log a record and it will show up here.</p></div>';return}const al=tally(ps,p=>p.id),ar=tally(ps,p=>db.albums[p.id]?.artist||'Unknown');const songs=tally(ps.flatMap(p=>(p.tracks||[]).map(t=>({id:p.id,t}))),x=>x.id+'|'+x.t);const A=id=>db.albums[id]||{title:'Unknown',artist:''};const top=A(al[0][0]);let h=`<div class="car"><div class="wc"><h3>${esc(label(P,s))}</h3><div class="num">${ps.length}</div><p style="font-size:20px;font-weight:800;margin-top:10px">play${ps.length==1?'':'s'} across ${al.length} record${al.length==1?'':'s'}</p></div><div class="wc"><h3>Most played record</h3><div class="cv lg"><img alt="" src="https://coverartarchive.org/release-group/${al[0][0]}/front-500" onerror="this.remove()"></div><h2 style="margin-top:16px;font-size:24px">${esc(top.title)}</h2><p>${esc(top.artist)}</p><p style="margin-top:6px;font-weight:800;color:#fff">${al[0][1]} play${al[0][1]==1?'':'s'}</p></div><div class="wc"><h3>Top records</h3>${rows(al,([id,c])=>`${cvr(id)}<div><b>${esc(A(id).title)}</b><small>${esc(A(id).artist)}</small></div><em>${c}×</em>`)}</div><div class="wc"><h3>Top artists</h3>${rows(ar,([n,c])=>`<div><b>${esc(n)}</b></div><em>${c}×</em>`)}</div>`;if(songs.length)h+=`<div class="wc"><h3>Songs you loved</h3>${rows(songs,([k,c])=>{const [id,...t]=k.split('|');return `${cvr(id)}<div><b>${esc(t.join('|'))}</b><small>${esc(A(id).artist)}</small></div><em>${c}×</em>`})}</div>`;$('#wbody').innerHTML=h+'</div><p style="text-align:center;margin-top:8px">Swipe for more</p>';$$('#wbody .wc').forEach((card,i)=>{const button=document.createElement('button');button.className='share-card';button.type='button';button.dataset.shareCard='';button.textContent='Share image';button.setAttribute('aria-label',`Share Wrapped card ${i+1} as an image`);card.append(button)})}
+const withTimeout=(promise,ms,message)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))]);
 async function shareWrappedCard(button){
   const card=button.closest('.wc');if(!card)return;
   const original=button.textContent;button.disabled=true;button.textContent='Preparing…';
+  let staging=null;
   try{
-    if(!window.html2canvas)await withTimeout(
-      loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'),
-      12000,
-      'Image renderer timed out'
-    );
+    if(!window.html2canvas)await withTimeout(loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'),10000,'Renderer download timed out');
     if(!window.html2canvas)throw new Error('Image renderer did not load');
+    if(document.fonts?.ready)await withTimeout(document.fonts.ready,2000,'Font loading timed out');
 
-    if(document.fonts?.ready)await withTimeout(document.fonts.ready,3000,'Font loading timed out');
-
-    const canvas=await withTimeout(
-      html2canvas(card,{scale:2,useCORS:true,backgroundColor:null,logging:false,imageTimeout:8000}),
-      20000,
-      'Image rendering timed out'
-    );
-    const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not create image')), 'image/png'));
+    // Render an isolated clone: remove controls and remote images to avoid CORS-tainted canvases.
+    staging=card.cloneNode(true);
+    staging.querySelectorAll('[data-share-card]').forEach(node=>node.remove());
+    staging.querySelectorAll('img').forEach(img=>img.remove());
+    const style=getComputedStyle(card);
+    staging.style.cssText+=`;position:fixed!important;left:-10000px!important;top:0!important;margin:0!important;transform:none!important;transition:none!important;width:${card.offsetWidth}px!important;height:${Math.max(card.offsetHeight,480)}px!important;min-height:0!important;background:${style.background}!important;`;
+    document.body.append(staging);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const canvas=await withTimeout(html2canvas(staging,{scale:1.5,useCORS:false,backgroundColor:null,logging:false}),15000,'Image rendering timed out');
+    const blob=await withTimeout(new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not encode image')),'image/png')),8000,'Image encoding timed out');
     const file=new File([blob],'spinlog-wrapped.png',{type:'image/png'});
     if(navigator.share&&navigator.canShare?.({files:[file]})){
-      await navigator.share({files:[file],title:'My Spinlog Wrapped'});
-      toast('Shared your Wrapped card');
-    }else{
-      const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='spinlog-wrapped.png';a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),1000);
-      toast('Image downloaded — attach it in your app to share');
-    }
-  }catch(err){
-    if(err.name!=='AbortError')toast('Image preparation timed out or failed. Check your connection and try again.');
-  }finally{button.disabled=false;button.textContent=original}
+      button.textContent='Opening share…';
+      try{await withTimeout(navigator.share({files:[file],title:'My Spinlog Wrapped'}),20000,'Share sheet timed out');toast('Shared your Wrapped card')}
+      catch(shareError){if(shareError.name==='AbortError')return;downloadWrappedImage(blob)}
+    }else downloadWrappedImage(blob);
+  }catch(err){toast('Could not generate the image. Please try again; if it repeats, allow cdn.jsdelivr.net in your browser.')}
+  finally{if(staging)staging.remove();button.disabled=false;button.textContent=original}
 }
+function downloadWrappedImage(blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='spinlog-wrapped.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Image downloaded — attach it in your app to share')}
 $('#wbody').onclick=e=>{const b=e.target.closest('[data-share-card]');if(b)shareWrappedCard(b)};
-$('#seg').onclick=e=>{if(e.target.dataset.p){P=e.target.dataset.p;O=0;renderWrapped()}};
-$('#prev').onclick=()=>{O++;renderWrapped()};
-$('#next').onclick=()=>{if(O>0){O--;renderWrapped()}};
-
+$('#seg').onclick=e=>{if(e.target.dataset.p){P=e.target.dataset.p;O=0;renderWrapped()}};$('#prev').onclick=()=>{O++;renderWrapped()};$('#next').onclick=()=>{if(O>0){O--;renderWrapped()}};
 show(db.plays.length?'shelf':'add');
 </script>
 </body>
