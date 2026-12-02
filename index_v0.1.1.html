@@ -200,7 +200,7 @@ let tm;$('#q').oninput=e=>{clearTimeout(tm);tm=setTimeout(()=>bySearch(e.target.
 
 /* Cover photo: Google Cloud Vision "web detection" matches the photo against images on the web.
    Paste a key between the quotes to switch it on. Without a key, the app falls back to reading the cover text. */
-const VISION_KEY='';
+const VISION_KEY='AIzaSyA_z2niFJ-6-375GEnKMWJWcuk5nD9MENg';
 const shrink=(f,max=1024)=>new Promise((ok,no)=>{const im=new Image();im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(im.src);ok(c.toDataURL('image/jpeg',.85).split(',')[1])};im.onerror=()=>no(new Error('Bad image'));im.src=URL.createObjectURL(f)});
 const tidy=s=>s.replace(/\b(album|cover|art|artwork|vinyl|lp|record|records|discogs|wikipedia|amazon)\b/gi,' ').replace(/\s+/g,' ').trim();
 async function visionGuess(f){
