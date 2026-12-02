@@ -314,13 +314,29 @@ function renderWrapped(){
     card.append(button);
   });
 }
+const withTimeout=(promise,ms,message)=>Promise.race([
+  promise,
+  new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))
+]);
+
 async function shareWrappedCard(button){
   const card=button.closest('.wc');if(!card)return;
   const original=button.textContent;button.disabled=true;button.textContent='Preparing…';
   try{
-    if(!window.html2canvas)await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
-    if(document.fonts?.ready)await document.fonts.ready;
-    const canvas=await html2canvas(card,{scale:2,useCORS:true,backgroundColor:null,logging:false,imageTimeout:8000});
+    if(!window.html2canvas)await withTimeout(
+      loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'),
+      12000,
+      'Image renderer timed out'
+    );
+    if(!window.html2canvas)throw new Error('Image renderer did not load');
+
+    if(document.fonts?.ready)await withTimeout(document.fonts.ready,3000,'Font loading timed out');
+
+    const canvas=await withTimeout(
+      html2canvas(card,{scale:2,useCORS:true,backgroundColor:null,logging:false,imageTimeout:8000}),
+      20000,
+      'Image rendering timed out'
+    );
     const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Could not create image')), 'image/png'));
     const file=new File([blob],'spinlog-wrapped.png',{type:'image/png'});
     if(navigator.share&&navigator.canShare?.({files:[file]})){
@@ -332,7 +348,7 @@ async function shareWrappedCard(button){
       toast('Image downloaded — attach it in your app to share');
     }
   }catch(err){
-    if(err.name!=='AbortError')toast('Could not create or share the image. Try again.');
+    if(err.name!=='AbortError')toast('Image preparation timed out or failed. Check your connection and try again.');
   }finally{button.disabled=false;button.textContent=original}
 }
 $('#wbody').onclick=e=>{const b=e.target.closest('[data-share-card]');if(b)shareWrappedCard(b)};
