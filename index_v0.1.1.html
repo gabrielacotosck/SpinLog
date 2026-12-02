@@ -79,7 +79,7 @@ li.it em{font-style:normal;font-weight:800;color:var(--am)}
 <body>
 <main>
 <section id="t-shelf" hidden>
-  <h1>Your shelf</h1><p id="shsub"></p>
+  <h1>Your spins</h1><p id="shsub"></p>
   <ul id="hist" style="margin-top:14px"></ul>
   <div class="row" style="margin-top:18px"><button class="ghost" id="exp">Back up data</button><button class="ghost" id="imp">Restore backup</button></div>
   <input type="file" id="impf" accept="application/json" hidden>
@@ -107,7 +107,7 @@ li.it em{font-style:normal;font-weight:800;color:var(--am)}
 </main>
 
 <div id="sheet" hidden><div id="sc"></div></div>
-<nav><button data-t="shelf">Shelf</button><button data-t="add">Add</button><button data-t="wrapped">Wrapped</button></nav>
+<nav><button data-t="shelf">Spins</button><button data-t="add">Add</button><button data-t="wrapped">Wrapped</button></nav>
 
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
